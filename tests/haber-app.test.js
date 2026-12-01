@@ -1,10 +1,10 @@
-/* MERMER PRO v9.1.0 — HABER integration checks (module tests: tests/haber.test.js) */
+/* MERMER PRO v9.1.1 — HABER integration checks (module tests: tests/haber.test.js) */
 const assert = require("assert"), fs = require("fs"), path = require("path"), vm = require("vm"), D = path.join(__dirname, ".."), rd = f => fs.readFileSync(path.join(D, f), "utf8"); let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 const html = rd("index.html"), boot = rd("haber-boot.js");
-ok(JSON.parse(rd("version.json")).v === "9.1.0" && rd("appv.js").includes('"9.1.0"'), "version 9.1.0");
+ok(JSON.parse(rd("version.json")).v === "9.1.1" && rd("appv.js").includes('"9.1.1"'), "version 9.1.1");
 ok(/data-go="meme">MEME<\/button><button type="button" data-go="haber">HABER<\/button>/.test(html), "HABER tab in nav");
 ok(/<section id="haber" class="panel holo show hb" data-pgs="haber"/.test(html), "HABER section visible only on the haber page"); ok(/haber: "haber"/.test(rd("nav.js")), "nav knows the page (#haber)");
-for (const f of ["haber.js", "haber-data.js", "haber-boot.js", "haber.css"]) ok(fs.existsSync(path.join(D, f)) && html.includes(f + "?v=9.1.0"), f + " shipped, cache-busted");
+for (const f of ["haber.js", "haber-data.js", "haber-boot.js", "haber.css"]) ok(fs.existsSync(path.join(D, f)) && html.includes(f + "?v=9.1.1"), f + " shipped, cache-busted");
 ok(html.indexOf("haber-data.js") < html.indexOf("haber.js?") && html.indexOf("haber.js?") < html.indexOf("haber-boot.js"), "load order");
 const csp = /Content-Security-Policy" content="([^"]+)"/.exec(html)[1]; ok(/script-src 'self'/.test(csp) && !/script-src[^;]*unsafe/.test(csp), "script-src still strict"); ok(/connect-src [^;]*\bhttps:/.test(csp), "CSP connect-src already allows https: → rss2json / binance.com / gdelt / fapi GET (no CSP change needed)");
 ok(!/style="/.test(rd("haber.js").replace(/\/\*[\s\S]*?\*\//g, "")), "no inline style attrs");
@@ -22,4 +22,7 @@ ok(!/exec|order|trade|MEME|EXEC/.test(boot.replace(/\/\*[\s\S]*?\*\//g, "").repl
   Object.defineProperty(S, "length", { get: () => Object.keys(raw).length }); W.localStorage = S; W.sessionStorage = { getItem(){ return null; }, setItem(){}, removeItem(){}, key(){ return null; }, length: 0 }; vm.runInNewContext(rd("ns.js"), { window: W });
   const H = require("../haber.js"), E = H.create({ fetch: async () => ({ ok: false, status: 500, json: async () => ({}) }), storage: W.localStorage, prefix: "neon.", now: () => Date.UTC(2026, 11, 1) }); E.setFilter("TRUMP");
   ok(Object.keys(raw).length === 1 && Object.keys(raw)[0] === "mpro:neon.haber.cfg", "HABER key stored as mpro:neon.haber.cfg: " + Object.keys(raw)); }
+// translation: keyless endpoints only, nothing secret in the shipped HABER files
+{ const all = ["haber.js", "haber-boot.js", "haber-data.js"].map(f => rd(f)).join("\n"); ok(/translate\.googleapis\.com\/translate_a\/single\?client=gtx/.test(all) && /api\.mymemory\.translated\.net\/get/.test(all), "translation endpoints present");
+  ok(!/[?&](?:key|api_key|apikey|token|de)=|Bearer |AIza[0-9A-Za-z_-]{20,}/i.test(all), "no translation key / token / email param anywhere"); }
 console.log("haber-app.test.js: " + n + " checks passed");
