@@ -23,3 +23,6 @@
 .pro-risk .pro-chk,.pro-risk .pro-note,.pro-risk .pro-btns,#pro-risk-msg{grid-column:1/-1}.pro-chk{flex-direction:row!important;align-items:center;gap:6px!important}
 html.night .pro-lv div,html.night .pro-sh,html.night .pro-sec{background:rgba(255,255,255,.05)}html.night .pro-q input,html.night .pro-risk input[type=number]{background:rgba(0,0,0,.25)}
 html.night .pro-wait .pro-v{color:#d6cbb4}html.night .pro-long .pro-v{color:#4fd39a}html.night .pro-short .pro-v{color:#ff7088}
+.pro-raw{display:flex;align-items:center;gap:6px;font:12px/1.2 system-ui,sans-serif;white-space:nowrap;cursor:pointer}.pro-raw small{opacity:.7}
+.pro-tag{display:inline-block;font:600 11px system-ui,sans-serif;padding:2px 8px;border-radius:8px;margin-top:6px;background:rgba(180,140,40,.22)}.pro-tag.g{background:rgba(15,107,69,.2)}
+html.night .pro-tag{background:rgba(200,170,40,.2)}

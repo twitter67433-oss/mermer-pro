@@ -1,10 +1,10 @@
-/* MERMER PRO v9.1.1 — HABER integration checks (module tests: tests/haber.test.js) */
+/* MERMER PRO v9.1.2 — HABER integration checks (module tests: tests/haber.test.js) */
 const assert = require("assert"), fs = require("fs"), path = require("path"), vm = require("vm"), D = path.join(__dirname, ".."), rd = f => fs.readFileSync(path.join(D, f), "utf8"); let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };
 const html = rd("index.html"), boot = rd("haber-boot.js");
-ok(JSON.parse(rd("version.json")).v === "9.1.1" && rd("appv.js").includes('"9.1.1"'), "version 9.1.1");
+ok(JSON.parse(rd("version.json")).v === "9.1.2" && rd("appv.js").includes('"9.1.2"'), "version 9.1.2");
 ok(/data-go="meme">MEME<\/button><button type="button" data-go="haber">HABER<\/button>/.test(html), "HABER tab in nav");
 ok(/<section id="haber" class="panel holo show hb" data-pgs="haber"/.test(html), "HABER section visible only on the haber page"); ok(/haber: "haber"/.test(rd("nav.js")), "nav knows the page (#haber)");
-for (const f of ["haber.js", "haber-data.js", "haber-boot.js", "haber.css"]) ok(fs.existsSync(path.join(D, f)) && html.includes(f + "?v=9.1.1"), f + " shipped, cache-busted");
+for (const f of ["haber.js", "haber-data.js", "haber-boot.js", "haber.css"]) ok(fs.existsSync(path.join(D, f)) && html.includes(f + "?v=9.1.2"), f + " shipped, cache-busted");
 ok(html.indexOf("haber-data.js") < html.indexOf("haber.js?") && html.indexOf("haber.js?") < html.indexOf("haber-boot.js"), "load order");
 const csp = /Content-Security-Policy" content="([^"]+)"/.exec(html)[1]; ok(/script-src 'self'/.test(csp) && !/script-src[^;]*unsafe/.test(csp), "script-src still strict"); ok(/connect-src [^;]*\bhttps:/.test(csp), "CSP connect-src already allows https: → rss2json / binance.com / gdelt / fapi GET (no CSP change needed)");
 ok(!/style="/.test(rd("haber.js").replace(/\/\*[\s\S]*?\*\//g, "")), "no inline style attrs");

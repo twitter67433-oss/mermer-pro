@@ -1,7 +1,7 @@
 /* MERMER PRO — PRO tab: one answer (LONG / SHORT / BEKLE) per coin, details on tap. Public Binance USDⓈ-M GET + forceOrder WS only.
-   No API keys, no orders, no wallet: this tab cannot trade. A strategy may produce LONG/SHORT only if tools/pro validation marked it
-   "aktif" (out-of-sample positive in both halves, CI not clearly negative, beats random entries). Otherwise every setup is logged as a
-   GÖLGE (shadow) forward test and the answer stays BEKLE. Storage keys live under the "mpro:" namespace (ns.js). */
+   No API keys, no orders, no wallet: this tab cannot trade. Default (v9.1.2): the best raw setup on the last closed 15m candle is shown as
+   LONG/SHORT, tagged "kanıtlanmadı", with entry/stop/TP and the backtest line. The Ham sinyal switch OFF restores the old tested-only
+   mode (LONG/SHORT only if tools/pro marked the strategy aktif). BEKLE when no setup is firing (or ACİL DURDURMA). Storage keys live under the "mpro:" namespace (ns.js). */
 "use strict";
 (function (){
 if (typeof window === "undefined" || typeof document === "undefined") return;
@@ -9,10 +9,11 @@ const C = window.MPC, V = window.MPV || { status: {}, rows: [], meta: {} }, FA =
 const $ = s => document.querySelector(s), esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fin = x => typeof x === "number" && isFinite(x), M15 = 900000;
 const K = { cfg: "pro.cfg", log: "pro.flog" };
-const DEF = { sym: "BTCUSDT", balance: 1000, riskPct: 1, maxLev: 5, dailyLoss: 3, maxConsec: 3, coolH: 12, maxOpen: 2, scan: true, kill: false };
+const DEF = { sym: "BTCUSDT", balance: 1000, riskPct: 1, maxLev: 5, dailyLoss: 3, maxConsec: 3, coolH: 12, maxOpen: 2, scan: true, kill: false, raw: true };
 const LIM = { balance: [10, 1e7], riskPct: [0.1, 2], maxLev: [1, 10], dailyLoss: [1, 10], maxConsec: [1, 10], coolH: [1, 48], maxOpen: [1, 5] };
 const ld = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch(e){ return d; } }, sv = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} };
 let cfg = Object.assign({}, DEF, ld(K.cfg, {})), LOG = ld(K.log, []);
+if (cfg.raw === undefined){ cfg.raw = true; sv(K.cfg, cfg); }
 const S = { data: null, err: null, busy: false, health: { lat: [], err: 0, lastErr: "", okAt: 0 }, scan: { at: 0, n: 0, cands: [], busy: false, err: null }, liq: [], ws: null, wsOk: false, open: {} };
 const tz = t => new Date(t).toLocaleTimeString("tr-TR", { timeZone: "Europe/Berlin", hour: "2-digit", minute: "2-digit" });
 const tzd = t => new Date(t).toLocaleString("tr-TR", { timeZone: "Europe/Berlin", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
@@ -47,17 +48,24 @@ function fwdStats(){ const g = new Map(); for (const e of LOG){ for (const m of 
 function shadowPortfolio(){ const L = LOG.filter(e => e.res.MKT && fin(e.res.MKT.netR)).map(e => ({ sym: e.sym, t: e.res.MKT.t0, t1: e.res.MKT.t1, netR: e.res.MKT.netR }));
   return C.portfolio(L, { start: cfg.balance, riskPct: cfg.riskPct/100, maxOpen: cfg.maxOpen, dailyLoss: cfg.dailyLoss/100, maxConsec: cfg.maxConsec, coolMs: cfg.coolH*3600000, kill: cfg.kill }); }
 /* ---------- decision ---------- */
+function btLine(key){ const R = (V.rows || []).filter(r => r.key === key); if (!R.length) return "test: örnek yok";
+  const r = R.slice().sort((a, b) => ((b.h1.n || 0) + (b.h2.n || 0)) - ((a.h1.n || 0) + (a.h2.n || 0)))[0];
+  const n = (r.h1.n || 0) + (r.h2.n || 0), w1 = r.h1.win, w2 = r.h2.win, e1 = r.h1.exp, e2 = r.h2.exp;
+  const win = n && fin(w1) && fin(w2) ? (w1*r.h1.n + w2*r.h2.n)/n : (fin(w1) ? w1 : w2), exp = n && fin(e1) && fin(e2) ? (e1*r.h1.n + e2*r.h2.n)/n : (fin(e1) ? e1 : e2);
+  return "test " + (r.mode || "") + " n=" + n + (fin(win) ? " · isabet " + (win*100).toFixed(0) + "%" : "") + (fin(exp) ? " · ort " + exp.toFixed(2) + "R" : ""); }
 function decide(d){ if (!d) return { v: "BEKLE", why: S.err ? "veri alınamadı: " + S.err : "yükleniyor…" };
   const age = Date.now() - (d.P.b[d.P.n - 1].t + M15); if (age > 20*60000) return { v: "BEKLE", why: "veri eski (" + Math.round(age/60000) + " dk)" };
   const ev = d.ev; if (!ev.rg.ok) return { v: "BEKLE", why: "rejim " + ev.rg.r + (ev.rg.why ? " — " + ev.rg.why : "") + " → işlem yok" };
   const act = ev.cands.filter(c => active(c.key)), sh = ev.cands.filter(c => !active(c.key));
   if (cfg.kill) return { v: "BEKLE", why: "ACİL DURDURMA açık", sh };
-  if (act.length){ const c = act.sort((a, b) => (b.pro - b.con) - (a.pro - a.con))[0]; const st = shadowPortfolio(), now = Date.now(), d0 = Math.floor(now/864e5)*864e5; let ds = st.start; for (const [t, v] of st.curve) if (t < d0) ds = v;
+  const pool = cfg.raw ? ev.cands.slice() : act;
+  if (pool.length){ const c = pool.sort((a, b) => (b.pro - b.con) - (a.pro - a.con))[0], proven = active(c.key);
+    if (!cfg.raw){ const st = shadowPortfolio(), now = Date.now(), d0 = Math.floor(now/864e5)*864e5; let ds = st.start; for (const [t, v] of st.curve) if (t < d0) ds = v;
       const nOpen = LOG.filter(e => e.active && !(e.res.MKT && fin(e.res.MKT.netR))).length;
       const g = C.guard({ balance: st.end, dayStart: ds, consec: st.consec, coolUntil: st.coolUntil, open: nOpen, kill: cfg.kill }, now, { maxOpen: cfg.maxOpen, dailyLoss: cfg.dailyLoss/100, maxConsec: cfg.maxConsec });
-    if (!g.ok) return { v: "BEKLE", why: "risk: " + g.why.join(", "), cand: c, sh };
-    return { v: c.dir > 0 ? "LONG" : "SHORT", why: c.name + " · doğrulanmış strateji (" + (V.status[c.key].mode || "MKT") + ")", cand: c, sh }; }
-  if (sh.length) return { v: "BEKLE", why: "aday var ama strateji kanıtlanmadı (OOS negatif) → işlem yok", sh };
+      if (!g.ok) return { v: "BEKLE", why: "risk: " + g.why.join(", "), cand: c, sh, proven }; }
+    return { v: c.dir > 0 ? "LONG" : "SHORT", why: c.name + (proven ? " · doğrulandı (" + ((V.status[c.key] && V.status[c.key].mode) || "MKT") + ")" : " · kanıtlanmadı"), cand: c, sh, proven, unproven: !proven, bt: btLine(c.key) }; }
+  if (!cfg.raw && sh.length) return { v: "BEKLE", why: "aday var ama strateji kanıtlanmadı (OOS negatif) → işlem yok", sh };
   return { v: "BEKLE", why: ev.rej.length ? "kurulum yok · " + ev.rej.map(r => r.why).slice(0, 2).join(" · ") : "kurulum yok (" + ev.rg.r + ")" , sh }; }
 /* ---------- data ---------- */
 async function load(sym){ if (S.busy) return; S.busy = true; S.err = null;
@@ -116,8 +124,9 @@ function paint(){ const box = $("#pro-box"); if (!box) return; const d = S.data,
   const fs = fwdStats(), pf = shadowPortfolio(), pend = LOG.filter(e => !e.done).length, x = d ? d.x : {};
   const liqL = S.liq.filter(y => y.side === "SELL").reduce((s, y) => s + (y.usd || 0), 0), liqS = S.liq.filter(y => y.side === "BUY").reduce((s, y) => s + (y.usd || 0), 0);
   const scanAct = S.scan.cands.filter(c => c.act), scanSh = S.scan.cands.filter(c => !c.act);
-  box.innerHTML = `<form class="pro-q" id="pro-q"><input id="pro-sym" value="${esc(cfg.sym)}" autocomplete="off" spellcheck="false" aria-label="coin"><button type="submit">ANALİZ</button><button type="button" id="pro-rf" aria-label="yenile">↻</button></form>
-  <details class="pro-card ${cls}" data-k="card"${op("card")}><summary><div class="pro-v">${dec.v}</div><div class="pro-s">${esc(cfg.sym)} · ${esc(dec.why)}</div>
+  box.innerHTML = `<form class="pro-q" id="pro-q"><input id="pro-sym" value="${esc(cfg.sym)}" autocomplete="off" spellcheck="false" aria-label="coin"><button type="submit">ANALİZ</button><button type="button" id="pro-rf" aria-label="yenile">↻</button><label class="pro-raw" title="Açıkken ham LONG/SHORT (kanıtlanmadı). Kapatınca yalnız doğrulanan stratejiler."><input type="checkbox" id="pro-raw"${cfg.raw ? " checked" : ""}> ham sinyal <small>kanıtlanmadı</small></label></form>
+  <details class="pro-card ${cls}" data-k="card"${op("card")}><summary><div class="pro-v">${dec.v}</div>${dec.unproven ? '<div class="pro-tag">kanıtlanmadı</div>' : dec.proven ? '<div class="pro-tag g">doğrulandı</div>' : ""}<div class="pro-s">${esc(cfg.sym)} · ${esc(dec.why)}</div>
+    ${dec.cand ? `<div class="pro-m">giriş ${px(dec.cand.entry)} · stop ${px(dec.cand.stop)} · TP1 ${px(dec.cand.tp1)} · TP2 ${px(dec.cand.tp2)}${dec.bt ? " · " + esc(dec.bt) : ""}</div>` : ""}
     <div class="pro-m">${ev ? "rejim: <b>" + esc(ev.rg.r) + (ev.rg.d ? (ev.rg.d > 0 ? " ↑" : " ↓") : "") + "</b> · " : ""}${d ? "son kapanmış mum " + tz(d.P.b[d.P.n - 1].t + M15) + " Berlin" : ""}${S.busy ? " · yükleniyor…" : ""} · ayrıntı için dokun</div></summary>
     ${dec.cand ? candBox(dec.cand, d) : ""}
     ${dec.sh && dec.sh.length ? `<div class="pro-sh"><b>Reddedilen adaylar (kanıtlanmadı → işlem yok, yalnız gölge kayıt):</b>${dec.sh.map(c => `<div>${c.dir > 0 ? "LONG" : "SHORT"} · ${esc(c.name)} — giriş ${px(c.entry)} · stop ${px(c.stop)} · TP1 ${px(c.tp1)} · TP2 ${px(c.tp2)}</div>`).join("")}</div>` : ""}
@@ -126,7 +135,8 @@ function paint(){ const box = $("#pro-box"); if (!box) return; const d = S.data,
     ${d ? `<div class="pro-sh"><b>Canlı bağlam (karar dışı — geçmişi olmadığı için doğrulanamadı):</b><div>OI 1s ${pc(x.oi1)} · 4s ${pc(x.oi4)} · emir defteri dengesizliği ±%0.5: ${fin(x.obi) ? (x.obi*100).toFixed(0) + "%" : "—"} · spread ${fin(x.spread) ? (x.spread*100).toFixed(3) + "%" : "—"}</div>
       <div>5dk RSI ${fin(x.rsi5) ? x.rsi5.toFixed(0) : "—"} · 5dk taker delta ${fin(x.d5) ? (x.d5*100).toFixed(0) + "%" : "—"} · likidasyon (son 1s, WS ${S.wsOk ? "bağlı" : "yok"}): long $${(liqL/1e3).toFixed(0)}k / short $${(liqS/1e3).toFixed(0)}k <small>(Binance akışı saniyede en fazla 1 olay gönderir → eksik sayar)</small></div></div>` : ""}
   </details>
-  <div class="pro-scan">${cfg.scan ? (S.scan.at ? `TARAMA ${tz(S.scan.at)}: ${S.scan.n} likit coin · <b>${scanAct.length}</b> doğrulanmış sinyal · ${scanSh.length} gölge aday${scanAct.length ? " — " + scanAct.map(c => `<button type="button" class="pro-go" data-sym="${esc(c.sym)}">${esc(c.sym)} ${c.dir > 0 ? "LONG" : "SHORT"}</button>`).join(" ") : ""}` : (S.scan.busy ? "tarama sürüyor…" : "tarama bekliyor")) : "tarama kapalı"}${S.scan.err ? " · hata: " + esc(S.scan.err) : ""}</div>
+  <div class="pro-scan">${cfg.scan ? (S.scan.at ? (function(){ const L = cfg.raw ? S.scan.cands : scanAct, tag = cfg.raw ? "sinyal (kanıtlanmadı)" : "doğrulanmış sinyal";
+      return "TARAMA " + tz(S.scan.at) + ": " + S.scan.n + " likit coin · <b>" + L.length + "</b> " + tag + (cfg.raw && scanAct.length ? " · " + scanAct.length + " doğrulanmış" : "") + (L.length ? " — " + L.map(c => "<button type=\"button\" class=\"pro-go\" data-sym=\"" + esc(c.sym) + "\">" + esc(c.sym) + " " + (c.dir > 0 ? "LONG" : "SHORT") + (c.act ? "" : " <small>· kanıtlanmadı</small>") + "</button>").join(" ") : (!cfg.raw && scanSh.length ? " · " + scanSh.length + " gölge aday" : "")); })() : (S.scan.busy ? "tarama sürüyor…" : "tarama bekliyor")) : "tarama kapalı"}${S.scan.err ? " · hata: " + esc(S.scan.err) : ""}</div>
   <details class="pro-sec" data-k="ev"${op("ev")}><summary>Strateji kanıtı (geçmiş test, örnek dışı)</summary>${evidenceTable()}</details>
   <details class="pro-sec" data-k="fw"${op("fw")}><summary>İleri test · canlı kayıt (${LOG.length} kayıt, ${pend} açık)</summary>
     ${fs.length ? `<table class="pro-t"><tr><th>strateji</th><th>giriş</th><th>rejim</th><th>sonuçlanan</th><th>TP1 oranı</th><th>ort. net R</th><th>açık</th></tr>${fs.map(v => `<tr><td>${esc(v.key)}${active(v.key) ? "" : " <small>gölge</small>"}</td><td>${v.mode}</td><td>${esc(v.rg)}</td><td>${v.fill}/${v.n}</td><td>${v.fill ? (v.tp1/v.fill*100).toFixed(0) + "%" : "—"}</td><td>${v.fill ? (v.sum/v.fill).toFixed(2) : "—"}</td><td>${v.open}</td></tr>`).join("")}</table>` : '<div class="empty">henüz kayıt yok — her kurulum (aktif ya da gölge) burada kendiliğinden sonuçlanır (TP/SL/zaman aşımı)</div>'}
@@ -153,6 +163,7 @@ document.addEventListener("submit", ev => { const f = ev.target; if (!f || !f.id
   if (f.id === "pro-risk"){ ev.preventDefault(); const fd = new FormData(f), bad = [], nc = Object.assign({}, cfg);
     for (const k of Object.keys(LIM)){ const v = +fd.get(k); if (!fin(v) || v < LIM[k][0] || v > LIM[k][1]) bad.push(k + " " + LIM[k][0] + "–" + LIM[k][1]); else nc[k] = v; }
     nc.scan = fd.get("scan") === "on"; if (bad.length){ $("#pro-risk-msg").textContent = "geçersiz: " + bad.join(", "); return; } cfg = nc; sv(K.cfg, cfg); paint(); } });
+document.addEventListener("change", ev => { if (ev.target && ev.target.id === "pro-raw"){ cfg.raw = ev.target.checked; sv(K.cfg, cfg); paint(); } });
 document.addEventListener("click", ev => { const t = ev.target; if (!t || !t.closest || !t.closest("#pro-box")) return;
   if (t.id === "pro-rf"){ load(cfg.sym); }
   else if (t.id === "pro-clr"){ if (confirm("İleri test kaydı silinsin mi?")){ LOG = []; sv(K.log, LOG); paint(); } }
@@ -161,6 +172,6 @@ document.addEventListener("click", ev => { const t = ev.target; if (!t || !t.clo
   else if (t.classList.contains("pro-go")){ cfg.sym = t.dataset.sym; sv(K.cfg, cfg); load(cfg.sym); } });
 function tick(){ if (document.hidden) return; if (document.body.dataset.pg === "pro"){ const d = S.data; const due = !d || d.sym !== cfg.sym || Date.now() - d.at > 60000; if (due) load(cfg.sym); else { const ae = document.activeElement; if (!(ae && ae.closest && ae.closest("#pro-box") && ae.tagName === "INPUT")) paint(); } }
   if (cfg.scan && Date.now() - S.scan.at > 300000) scan(); }
-window.MPRO = { load, scan, paint, decide: () => decide(S.data), log: () => LOG, state: S, cfg: () => cfg };
+window.MPRO = { load, scan, paint, decide: d => decide(d === undefined ? S.data : d), log: () => LOG, state: S, cfg: () => cfg, setCfg: o => { Object.assign(cfg, o); sv(K.cfg, cfg); } };
 paint(); setTimeout(tick, 800); setInterval(tick, 15000);
 })();

@@ -1,5 +1,9 @@
 # CHANGELOG — MERMER PRO (MERMER TERMİNAL 8.2.5'ten ayrılmış kopya)
 
+## 9.1.2 — 2026-12-02 · ham sinyal varsayılan
+- PRO kartı varsayılan olarak son kapanan 15dk mumdaki en iyi ham LONG/SHORT kurulumunu gösterir (küçük **kanıtlanmadı** etiketi, giriş/stop/TP ve geçmiş test isabet/ort R satırı). BEKLE yalnızca kurulum yoksa (veya ACİL DURDURMA).
+- **Ham sinyal** anahtarı kapatılınca eski yalnız-doğrulanan moda döner. Motor, GERÇEK, anahtarlar ve emir kodu değişmedi; sinyal emir tetiklemez.
+
 ## 9.1.1 — 2026-12-01 · HABER: başlıklar Türkçe
 - Haber başlıkları tarayıcıda otomatik Türkçeye çevrilir (translate.googleapis.com gtx; yedek api.mymemory.translated.net — anahtarsız GET, depoda anahtar yok). Çeviri öğe başına `<önek>haber.tr` altında önbelleğe alınır (bir başlık bir kez çevrilir), gruplanır (≤8 başlık) ve hız sınırlıdır (grup arası 900 ms, MyMemory 450 ms); hata sonrası 10 dk dinlenir.
 - Varsayılan Türkçe; küçük **EN** düğmesi orijinali gösterir; çeviri başarısızsa orijinal + küçük "çeviri yok" işareti. Etiketler ve etki ORİJİNAL İngilizce metinden çıkar (çeviri etiketi değiştirmez). Takvim/arayüz Türkçe: Fed faiz kararı (FOMC), Enflasyon (CPI), İstihdam (NFP).
